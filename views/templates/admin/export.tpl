@@ -13,6 +13,7 @@
         {if $jei_settings.cat || $jei_settings.man}También van las imágenes de {if $jei_settings.cat}categorías (img/c){/if}{if $jei_settings.cat && $jei_settings.man} y {/if}{if $jei_settings.man}marcas (img/m){/if}.{/if}
         {if $jei_settings.csv}El primer zip lleva <code>imagenes.csv</code> con la correspondencia de cada imagen.{/if}
         Puedes cerrar la página a medias: al volver, pulsa «Continuar» y sigue donde se quedó.
+        Los zips se quedan en la caché de PrestaShop hasta que los borras con «Borrar zips», generas otra exportación o vacías la caché.
     </p>
 
     <div class="jei-error alert alert-danger" style="display:none"></div>
@@ -40,6 +41,9 @@
         </button>
         <button type="button" class="btn btn-default jei-export-continue" style="display:none">
             <i class="process-icon-refresh"></i> Continuar
+        </button>
+        <button type="button" class="btn btn-danger pull-right jei-export-delete" style="display:none">
+            <i class="process-icon-delete"></i> Borrar zips
         </button>
     </div>
 </div>
@@ -69,6 +73,41 @@
                 <td class="text-right"><span class="badge {if $jei_stats.missing > 0}badge-danger{else}badge-success{/if}">{$jei_stats.missing_txt|escape:'html':'UTF-8'}</span></td>
             </tr>
         </table>
+
+        <table class="table" style="max-width:620px">
+            <thead>
+                <tr><th>Para exportar</th><th class="text-right">Archivos</th><th class="text-right">Peso</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Imágenes de productos</td>
+                    <td class="text-right">{$jei_stats.found_txt|escape:'html':'UTF-8'}</td>
+                    <td class="text-right">{$jei_stats.found_size|escape:'html':'UTF-8'}</td>
+                </tr>
+                {if $jei_stats.cat_on}
+                <tr>
+                    <td>Imágenes de categorías</td>
+                    <td class="text-right">{$jei_stats.cat_files_txt|escape:'html':'UTF-8'}</td>
+                    <td class="text-right">{$jei_stats.cat_size|escape:'html':'UTF-8'}</td>
+                </tr>
+                {/if}
+                {if $jei_stats.man_on}
+                <tr>
+                    <td>Imágenes de marcas</td>
+                    <td class="text-right">{$jei_stats.man_files_txt|escape:'html':'UTF-8'}</td>
+                    <td class="text-right">{$jei_stats.man_size|escape:'html':'UTF-8'}</td>
+                </tr>
+                {/if}
+                <tr>
+                    <td><strong>Total</strong></td>
+                    <td class="text-right"><strong>{$jei_stats.export_files_txt|escape:'html':'UTF-8'}</strong></td>
+                    <td class="text-right"><strong>{$jei_stats.export_size|escape:'html':'UTF-8'}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+        {if $jei_stats.zips > 0}
+            <p class="help-block">Con zips de {$jei_stats.part_mb|escape:'html':'UTF-8'} MB como mucho salen unos {$jei_stats.zips|escape:'html':'UTF-8'} zips. Necesitas ese espacio libre en el servidor mientras existan.</p>
+        {/if}
 
         {if $jei_stats.missing > 0}
             <div class="alert alert-warning">

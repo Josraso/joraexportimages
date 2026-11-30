@@ -332,6 +332,23 @@ class JoraExportImages extends Module
         return $set;
     }
 
+    protected function getCategoryRows()
+    {
+        $rows = Db::getInstance(_PS_USE_SQL_SLAVE_)->executeS('SELECT c.`id_category` AS id, cl.`name`
+            FROM `' . _DB_PREFIX_ . 'category` c
+            LEFT JOIN `' . _DB_PREFIX_ . 'category_lang` cl ON cl.`id_category` = c.`id_category` AND cl.`id_lang` = ' . $this->idLang() . ' AND cl.`id_shop` = ' . $this->idShop() . '
+            ORDER BY c.`id_category`');
+
+        return is_array($rows) ? $rows : array();
+    }
+
+    protected function getManufacturerRows()
+    {
+        $rows = Db::getInstance(_PS_USE_SQL_SLAVE_)->executeS('SELECT `id_manufacturer` AS id, `name` FROM `' . _DB_PREFIX_ . 'manufacturer` ORDER BY `id_manufacturer`');
+
+        return is_array($rows) ? $rows : array();
+    }
+
     protected function getProductsCount()
     {
         return (int) Db::getInstance(_PS_USE_SQL_SLAVE_)->getValue(
@@ -365,12 +382,15 @@ class JoraExportImages extends Module
     {
         $rows = $this->getProductImages();
         $found = 0;
+        $foundBytes = 0;
         $missing = array();
         $missingCount = 0;
 
         foreach ($rows as $row) {
-            if (file_exists($this->getImagePath($row['id_image']))) {
+            $path = $this->getImagePath($row['id_image']);
+            if (file_exists($path)) {
                 ++$found;
+                $foundBytes += (int) @filesize($path);
                 continue;
             }
             ++$missingCount;
@@ -387,6 +407,29 @@ class JoraExportImages extends Module
             }
         }
 
+        // Lo que iría en la exportación con los ajustes actuales
+        $s = $this->getSettings();
+        $catItems = array();
+        $manItems = array();
+        $csv = array();
+        if ($s['cat']) {
+            $this->addSimpleImages($catItems, $csv, $this->getCategoryRows(), 'categoria', _PS_CAT_IMG_DIR_, 'img/c/', true);
+        }
+        if ($s['man']) {
+            $this->addSimpleImages($manItems, $csv, $this->getManufacturerRows(), 'marca', _PS_MANU_IMG_DIR_, 'img/m/', false);
+        }
+        $catBytes = 0;
+        foreach ($catItems as $item) {
+            $catBytes += $item[2];
+        }
+        $manBytes = 0;
+        foreach ($manItems as $item) {
+            $manBytes += $item[2];
+        }
+        $exportFiles = $found + count($catItems) + count($manItems);
+        $exportBytes = $foundBytes + $catBytes + $manBytes;
+        $limit = (int) $s['part_mb'] * 1048576;
+
         $stats = array(
             'products' => $this->getProductsCount(),
             'total_images' => count($rows),
@@ -394,9 +437,20 @@ class JoraExportImages extends Module
             'missing' => $missingCount,
             'missing_list' => $missing,
             'missing_more' => $missingCount - count($missing),
+            'cat_on' => (bool) $s['cat'],
+            'man_on' => (bool) $s['man'],
+            'cat_files' => count($catItems),
+            'man_files' => count($manItems),
+            'export_files' => $exportFiles,
+            'found_size' => $this->formatBytes($foundBytes),
+            'cat_size' => $this->formatBytes($catBytes),
+            'man_size' => $this->formatBytes($manBytes),
+            'export_size' => $this->formatBytes($exportBytes),
+            'zips' => $exportBytes > 0 ? max(1, (int) ceil($exportBytes / $limit)) : 0,
+            'part_mb' => (int) $s['part_mb'],
         );
         // Números ya formateados: Smarty 4/5 (PS 9) no deja usar number_format como modificador
-        foreach (array('products', 'total_images', 'found', 'missing', 'missing_more') as $key) {
+        foreach (array('products', 'total_images', 'found', 'missing', 'missing_more', 'cat_files', 'man_files', 'export_files') as $key) {
             $stats[$key . '_txt'] = number_format($stats[$key], 0, ',', '.');
         }
 
@@ -487,9 +541,9 @@ class JoraExportImages extends Module
                 case 'export_step':
                     $result = $this->exportStatus($this->exportStep());
                     break;
-                case 'export_cancel':
+                case 'export_delete':
                     $this->removeDir($this->workDir(false) . 'export/');
-                    $result = array('ok' => true);
+                    $result = array('ok' => true, 'exists' => false);
                     break;
                 case 'orphan_start':
                     $result = $this->orphanStatus($this->orphanStart());
@@ -547,15 +601,10 @@ class JoraExportImages extends Module
         }
 
         if ($s['cat']) {
-            $rows = Db::getInstance(_PS_USE_SQL_SLAVE_)->executeS('SELECT c.`id_category` AS id, cl.`name`
-                FROM `' . _DB_PREFIX_ . 'category` c
-                LEFT JOIN `' . _DB_PREFIX_ . 'category_lang` cl ON cl.`id_category` = c.`id_category` AND cl.`id_lang` = ' . $this->idLang() . ' AND cl.`id_shop` = ' . $this->idShop() . '
-                ORDER BY c.`id_category`');
-            $images += $this->addSimpleImages($items, $csv, is_array($rows) ? $rows : array(), 'categoria', _PS_CAT_IMG_DIR_, 'img/c/', true);
+            $images += $this->addSimpleImages($items, $csv, $this->getCategoryRows(), 'categoria', _PS_CAT_IMG_DIR_, 'img/c/', true);
         }
         if ($s['man']) {
-            $rows = Db::getInstance(_PS_USE_SQL_SLAVE_)->executeS('SELECT `id_manufacturer` AS id, `name` FROM `' . _DB_PREFIX_ . 'manufacturer` ORDER BY `id_manufacturer`');
-            $images += $this->addSimpleImages($items, $csv, is_array($rows) ? $rows : array(), 'marca', _PS_MANU_IMG_DIR_, 'img/m/', false);
+            $images += $this->addSimpleImages($items, $csv, $this->getManufacturerRows(), 'marca', _PS_MANU_IMG_DIR_, 'img/m/', false);
         }
 
         if (!$images) {
@@ -778,6 +827,7 @@ class JoraExportImages extends Module
             'missing' => (int) $state['missing'],
             'skipped' => (int) $state['skipped'],
             'total_size' => $this->formatBytes($state['bytes_total']),
+            'disk_size' => $this->formatBytes($this->dirSize($this->workDir(false) . 'export/')),
             'parts' => $parts,
         );
     }
@@ -1045,6 +1095,16 @@ class JoraExportImages extends Module
     /* Utilidades                                                          */
     /* ------------------------------------------------------------------ */
 
+    protected function dirSize($dir)
+    {
+        $size = 0;
+        foreach (glob($dir . '*.zip') ?: array() as $file) {
+            $size += (float) @filesize($file);
+        }
+
+        return $size;
+    }
+
     protected function formatBytes($bytes)
     {
         $bytes = (float) $bytes;
@@ -1055,7 +1115,11 @@ class JoraExportImages extends Module
             return number_format($bytes / 1048576, 1, ',', '.') . ' MB';
         }
 
-        return number_format($bytes / 1024, 0, ',', '.') . ' KB';
+        if ($bytes >= 1024) {
+            return number_format($bytes / 1024, 0, ',', '.') . ' KB';
+        }
+
+        return number_format($bytes, 0, ',', '.') . ' bytes';
     }
 
     protected function formatDate($ts)

@@ -51,7 +51,7 @@
         }
 
         function showError($panel, msg) {
-            $panel.find('.jei-error').text(msg).show();
+            $panel.find('.jei-error').removeClass('alert-success').addClass('alert-danger').text(msg).show();
             $panel.find('.progress-bar').removeClass('active');
         }
 
@@ -66,9 +66,10 @@
             $export.find('.jei-error').hide();
             $export.find('.jei-export-continue').hide();
             if (!st || !st.exists) {
-                $export.find('.jei-progress, .jei-result').hide();
+                $export.find('.jei-progress, .jei-result, .jei-export-delete').hide();
                 return;
             }
+            $export.find('.jei-export-delete').show();
 
             var rows = '';
             $.each(st.parts || [], function (i, p) {
@@ -81,7 +82,7 @@
             if (st.done) {
                 $export.find('.jei-progress').hide();
                 var text = 'Exportación terminada el ' + st.finished + ': ' + st.parts.length
-                    + (st.parts.length === 1 ? ' zip' : ' zips') + ' con ' + st.total_size + ' en total.';
+                    + (st.parts.length === 1 ? ' zip' : ' zips') + ' con ' + st.total_size + ' de imágenes (ocupan ' + st.disk_size + ' en el servidor hasta que los borres).';
                 if (st.missing > 0) {
                     text += ' ' + st.missing + ' imágenes no estaban en el disco y no van incluidas (míralas en «Comprobar imágenes»).';
                 }
@@ -126,6 +127,22 @@
             setBar($export, 0, 'Preparando la lista de imágenes…');
             jeiInitial.exportStatus = {exists: true};
             exportLoop('export_start');
+        });
+
+        $export.on('click', '.jei-export-delete', function () {
+            if (busy || !confirm('Se borrarán del servidor los zips de esta exportación. ¿Seguir?')) {
+                return;
+            }
+            lock(true);
+            call('export_delete', function (st) {
+                lock(false);
+                jeiInitial.exportStatus = st;
+                renderExport(st);
+                $export.find('.jei-error').removeClass('alert-danger').addClass('alert-success').text('Zips borrados.').show();
+            }, function (msg) {
+                lock(false);
+                showError($export, msg);
+            });
         });
 
         $export.on('click', '.jei-export-continue', function () {
